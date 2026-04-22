@@ -1,0 +1,183 @@
+using System;
+using System.Globalization;
+using System.Net.Sockets;
+using System.Text;
+using cAlgo.API;
+
+namespace cAlgo.Robots
+{
+    [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.FullAccess)]
+    public class ForexStreamer : Robot
+    {
+        [Parameter("Python Host", DefaultValue = "127.0.0.1")]
+        public string PythonHost { get; set; }
+        
+        [Parameter("Python Port", DefaultValue = 9999)]
+        public int PythonPort { get; set; }
+        
+        [Parameter("Velas historicas", DefaultValue = 2000)]
+        public int HistoricalCandles { get; set; }
+        
+        [Parameter("Ticks enviados", DefaultValue = true)]
+        public bool SendTicks { get; set; }
+        
+        private TcpClient _client;
+        private NetworkStream _stream;
+        private Bars _bars5m;
+        private readonly CultureInfo _culture = CultureInfo.InvariantCulture;
+        
+        protected override void OnStart()
+        {
+            Print("FOREX STREAMER - INICIANDO");
+            Print($"Hora: {Server.Time}");
+                
+            try
+            {
+                
+                Print("\n[1/4] Obteniendo barras de 5 minutos...");
+                _bars5m = MarketData.GetBars(TimeFrame.Minute5);
+                Print($"      OK - {_bars5m.Count} velas disponibles");
+                
+               
+                Print($"\n[2/4] Conectando a {PythonHost}:{PythonPort}...");
+                _client = new TcpClient(PythonHost, PythonPort);
+                _stream = _client.GetStream();
+                Print("      OK - Conectado");
+                
+                Print("\n[3/4] Enviando velas históricas...");
+                int enviadas = EnviarVelasHistoricas();
+                Print($"      OK - {enviadas} velas enviadas");
+
+                Print("\n[4/4] Configurando eventos...");
+                _bars5m.BarOpened += OnBar5mOpened;
+                Print("      OK - Eventos configurados");
+                Print("SISTEMA LISTO");
+                Print("Enviando ticks en tiempo real...\n");
+            }
+            catch (Exception ex)
+            {
+                Print("ERROR");
+      
+                Print($"Mensaje: {ex.Message}");
+                Print($"Tipo: {ex.GetType().Name}");         
+                Stop();
+            }
+        }
+        
+        private int EnviarVelasHistoricas()
+        {
+            int start = Math.Max(0, _bars5m.Count - HistoricalCandles);
+            int total = _bars5m.Count - start;
+            int enviadas = 0;
+            
+            Print($"      Inicio: vela {start}");
+            Print($"      Fin: vela {_bars5m.Count - 1}");
+            Print($"      Total a enviar: {total}");
+            Print("");
+            
+            for (int i = start; i < _bars5m.Count; i++)
+            {
+                EnviarVela(_bars5m[i]);
+                enviadas++;
+                
+                if (enviadas % 200 == 0)
+                {
+                    Print($"      Progreso: {enviadas}/{total} ({enviadas * 100.0 / total:F0}%)");
+                }
+            }
+            
+            Print($"      Desde: {_bars5m[start].OpenTime}");
+            Print($"      Hasta: {_bars5m[_bars5m.Count - 1].OpenTime}");
+            
+            return enviadas;
+        }
+        
+        private void OnBar5mOpened(BarOpenedEventArgs obj)
+        {
+            int idx = _bars5m.Count - 2;
+            if (idx >= 0)
+            {
+                EnviarVela(_bars5m[idx]);
+                Print($"Nueva vela: {_bars5m[idx].OpenTime}");
+            }
+        }
+        
+        protected override void OnTick()
+        {
+            if (!SendTicks || _stream == null || !_stream.CanWrite)
+                return;
+            
+            try
+            {
+                string tick = string.Format(_culture,
+                    "{0:yyyy-MM-ddTHH:mm:ss.fff}Z,{1},{2},{3}\n",
+                    Server.Time,
+                    Symbol.Bid,
+                    Symbol.Ask,
+                    (Symbol.Bid + Symbol.Ask) / 2.0
+                );
+                
+                byte[] data = Encoding.UTF8.GetBytes(tick);
+                _stream.Write(data, 0, data.Length);
+                _stream.Flush();
+            }
+            catch (Exception ex)
+            {
+                Print($"Error tick: {ex.Message}");
+            }
+        }
+        
+        private void EnviarVela(Bar bar)
+        {
+            try
+            {
+                string vela = string.Format(_culture,
+                    "CANDLE,{0},5m,{1:yyyy-MM-ddTHH:mm:ss}Z,{2},{3},{4},{5},{6}\n",
+                    SymbolName,
+                    bar.OpenTime,
+                    bar.Open,
+                    bar.High,
+                    bar.Low,
+                    bar.Close,
+                    bar.TickVolume
+                );
+                
+                byte[] data = Encoding.UTF8.GetBytes(vela);
+                _stream.Write(data, 0, data.Length);
+                _stream.Flush();
+            }
+            catch (Exception ex)
+            {
+                Print($"Error vela: {ex.Message}");
+            }
+        }
+        
+        protected override void OnStop()
+        {
+         
+            Print("DETENIENDO");
+     
+            
+            try
+            {
+                if (_stream != null)
+                {
+                    _stream.Close();
+                    _stream.Dispose();
+                }
+                
+                if (_client != null)
+                {
+                    _client.Close();
+                }
+                
+                Print("Desconectado");
+            }
+            catch (Exception ex)
+            {
+                Print($"Error al cerrar: {ex.Message}");
+            }
+            
+        }
+    }
+}
