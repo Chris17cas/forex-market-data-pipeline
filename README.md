@@ -185,7 +185,7 @@ cTrader (C# Robot)
 
 This is one of the most important reliability questions for a live data pipeline. Here is the current behavior of the system and what is not yet implemented.
 
-![conection close](images\connection_close.png)
+![conection close](images/connection_close.png)
 
 ### Current Behavior
 
