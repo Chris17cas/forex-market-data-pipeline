@@ -206,7 +206,7 @@ This is one of the most important reliability questions for a live data pipeline
 |---------|--------|
 | **Automatic reconnection (C#)** |  Not implemented — robot must be restarted manually |
 | **Automatic reconnection (Python)** |  Not implemented — script exits on disconnect |
-| **Retry logic** | ✗ No retry queue for failed inserts or failed sends |
+| **Retry logic** |  No retry queue for failed inserts or failed sends |
 | **Structured logs** |  Logging is console `print()` only, no log files or log levels |
 
 ###  What is Protected
